@@ -521,7 +521,7 @@ class InvoiceManager
             "table" => [],
         ]);
 
-        // Array tipinden verilen tarih aralığında yer alan faturalar dönüyor
+        // Array tipinden verilen tarih aralığında yer alan faturalar dönüyor (eskiden yeniye)
         $this->invoices = isset($body["data"]) && is_array($body["data"]) ? $body["data"] : [];
 
         return $body;
@@ -579,7 +579,29 @@ class InvoiceManager
     }
 
     /**
+     * Use given invoice or the current one, ETTN required
+     *
+     * @param Invoice|null $invoice
+     * @return Invoice
+     */
+    protected function resolveInvoiceWithUuid(?Invoice $invoice = null)
+    {
+        $invoice = $this->resolveInvoice($invoice);
+
+        if ($invoice->getUuid() === "" || $invoice->getUuid() === null) {
+            throw new NullDataException("Faturanın ETTN (uuid) bilgisi yok. Taslağı createDraftBasicInvoice() ile oluşturun ya da setUuid() ile ETTN verin.");
+        }
+
+        return $invoice;
+    }
+
+    /**
      * Create draft basic invoice
+     *
+     * GİB, yeni taslaklarda istemcinin gönderdiği ETTN'yi artık kabul etmiyor
+     * ("Ettn ya eksik ya boş ya da 36 uzunluk sınırına uymuyor."). Bu yüzden
+     * yeni taslaklar ETTN'siz gönderilir, portalın ürettiği ETTN taslak
+     * listesinden bulunup faturaya yazılır ($invoice->getUuid()).
      *
      * @param Invoice $invoice
      * @return furkankadioglu\eFatura\InvoiceManager
@@ -588,14 +610,101 @@ class InvoiceManager
     {
         $invoice = $this->resolveInvoice($invoice);
 
-        $body = $this->dispatch("EARSIV_PORTAL_FATURA_OLUSTUR", "RG_BASITFATURA", $invoice->export());
+        $data = $invoice->export();
+        $isNewDraft = empty($data["belgeNumarasi"]);
+        $knownEttns = [];
+
+        if ($isNewDraft) {
+            unset($data["faturaUuid"]);
+            list($startDate, $endDate) = $this->getDraftLookupRange($invoice->getDate());
+            $knownEttns = array_column($this->fetchDrafts($startDate, $endDate), "ettn");
+        }
+
+        $body = $this->dispatch("EARSIV_PORTAL_FATURA_OLUSTUR", "RG_BASITFATURA", $data);
 
         if (!isset($body["data"]) || !is_string($body["data"]) || strpos($body["data"], "başarıyla") === false) {
             $message = isset($body["data"]) && is_string($body["data"]) ? $body["data"] : "Bilinmeyen hata";
             throw new ApiException("Fatura oluşturulamadı: " . $message, 0, null, $body);
         }
 
+        if ($isNewDraft) {
+            $ettn = $this->findCreatedDraftEttn($startDate, $endDate, $knownEttns, $invoice->getTaxOrIdentityNumber());
+            if ($ettn) {
+                $invoice->setUuid($ettn);
+            }
+        }
+
         return $this;
+    }
+
+    /**
+     * Taslak listesini getirir (ham satırlar)
+     *
+     * @param string $startDate
+     * @param string $endDate
+     * @return array
+     */
+    protected function fetchDrafts($startDate, $endDate)
+    {
+        $body = $this->dispatch("EARSIV_PORTAL_TASLAKLARI_GETIR", "RG_BASITTASLAKLAR", [
+            "baslangic" => $startDate,
+            "bitis" => $endDate,
+            "hangiTip" => "5000/30000",
+            "table" => [],
+        ]);
+
+        return isset($body["data"]) && is_array($body["data"]) ? $body["data"] : [];
+    }
+
+    /**
+     * Yeni oluşturulan taslağın ETTN'sini bulmak için tarih aralığı (d/m/Y)
+     *
+     * @param string $invoiceDate
+     * @return array [başlangıç, bitiş]
+     */
+    protected function getDraftLookupRange($invoiceDate)
+    {
+        $today = new \DateTime("today");
+        $date = \DateTime::createFromFormat("!d/m/Y", (string) $invoiceDate);
+
+        if (!$date) {
+            $date = $today;
+        }
+
+        $start = $date < $today ? $date : $today;
+        $end = $date > $today ? $date : $today;
+
+        return [$start->format("d/m/Y"), $end->format("d/m/Y")];
+    }
+
+    /**
+     * Oluşturma öncesi listede olmayan yeni taslağın ETTN'sini bulur
+     *
+     * @param string $startDate
+     * @param string $endDate
+     * @param array $knownEttns
+     * @param string $taxOrIdentityNumber
+     * @return string|null
+     */
+    protected function findCreatedDraftEttn($startDate, $endDate, array $knownEttns, $taxOrIdentityNumber)
+    {
+        $newDrafts = array_values(array_filter($this->fetchDrafts($startDate, $endDate), function ($row) use ($knownEttns) {
+            return !empty($row["ettn"]) && !in_array($row["ettn"], $knownEttns, true);
+        }));
+
+        $sameRecipient = array_values(array_filter($newDrafts, function ($row) use ($taxOrIdentityNumber) {
+            return isset($row["aliciVknTckn"]) && (string) $row["aliciVknTckn"] === (string) $taxOrIdentityNumber;
+        }));
+
+        $candidates = $sameRecipient ?: $newDrafts;
+
+        if (!$candidates) {
+            return null;
+        }
+
+        // Portal taslakları eskiden yeniye sıralı döndürür.
+        $last = end($candidates);
+        return $last["ettn"];
     }
 
     /**
@@ -607,7 +716,7 @@ class InvoiceManager
      */
     public function getInvoiceHTML(?Invoice $invoice = null, $signed = true)
     {
-        $invoice = $this->resolveInvoice($invoice);
+        $invoice = $this->resolveInvoiceWithUuid($invoice);
 
         $body = $this->dispatch("EARSIV_PORTAL_FATURA_GOSTER", "RG_TASLAKLAR", [
             "ettn" => $invoice->getUuid(),
@@ -641,7 +750,7 @@ class InvoiceManager
      */
     public function cancelInvoice(?Invoice $invoice = null, $reason = "Yanlış İşlem")
     {
-        $invoice = $this->resolveInvoice($invoice);
+        $invoice = $this->resolveInvoiceWithUuid($invoice);
 
         $body = $this->dispatch("EARSIV_PORTAL_FATURA_SIL", "RG_BASITTASLAKLAR", [
             "silinecekler" => [$invoice->getSummary()],
@@ -663,7 +772,7 @@ class InvoiceManager
      */
     public function getInvoiceFromAPI(?Invoice $invoice = null)
     {
-        $invoice = $this->resolveInvoice($invoice);
+        $invoice = $this->resolveInvoiceWithUuid($invoice);
 
         $body = $this->dispatch("EARSIV_PORTAL_FATURA_GETIR", "RG_BASITFATURA", [
             "ettn" => $invoice->getUuid()
@@ -681,7 +790,7 @@ class InvoiceManager
      */
     public function getDownloadURL(?Invoice $invoice = null, $signed = true)
     {
-        $invoice = $this->resolveInvoice($invoice);
+        $invoice = $this->resolveInvoiceWithUuid($invoice);
 
         $signed = $signed ? "Onaylandı" : "Onaylanmadı";
 

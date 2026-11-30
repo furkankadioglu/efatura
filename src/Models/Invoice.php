@@ -12,7 +12,13 @@ class Invoice
 
     use Exportable;
 
-    protected $uuid;
+    /**
+     * ETTN. Yeni faturalarda boş bırakılır; GİB taslak oluşturulurken ETTN'yi
+     * kendisi üretir ve createDraftBasicInvoice() bu değeri buraya yazar.
+     *
+     * @var string
+     */
+    protected $uuid = "";
     protected $documentNumber = "";
     protected $date;
     protected $time;
@@ -72,7 +78,7 @@ class Invoice
 
     public function mapWithTurkishKeys($data)
     {
-        $this->uuid = isset($data["faturaUuid"]) ? $data["faturaUuid"] : Uuid::uuid1()->toString();
+        $this->uuid = !empty($data["faturaUuid"]) ? $data["faturaUuid"] : "";
         $this->documentNumber = isset($data["belgeNumarasi"]) ? $data["belgeNumarasi"] : "";
         $this->date = isset($data["faturaTarihi"]) ? $data["faturaTarihi"] : "";
         $this->time = isset($data["saat"]) ? $data["saat"] : "";
@@ -129,7 +135,7 @@ class Invoice
 
     public function mapWithEnglishKeys($data)
     {
-        $this->uuid = isset($data["uuid"]) ? $data["uuid"] : Uuid::uuid1()->toString();
+        $this->uuid = !empty($data["uuid"]) ? $data["uuid"] : "";
         $this->documentNumber = isset($data["documentNumber"]) ? $data["documentNumber"] : "";
         $this->date = isset($data["date"]) ? $data["date"] : "";
         $this->time = isset($data["time"]) ? $data["time"] : "";
@@ -192,15 +198,9 @@ class Invoice
      */
     private function insertChecks($data)
     {
-        if (isset($data["uuid"])) {
-            if (!Uuid::isValid($data["uuid"])) {
-                throw new ValidatorException("UUID Hatalı");
-            }
-        }
-
-        if (isset($data["faturaUuid"])) {
-            if (!Uuid::isValid($data["faturaUuid"])) {
-                throw new ValidatorException("UUID Hatalı");
+        foreach (["uuid", "faturaUuid"] as $key) {
+            if (!empty($data[$key]) && !Uuid::isValid($data[$key])) {
+                throw new ValidatorException("UUID Hatalı: " . $data[$key]);
             }
         }
     }
@@ -302,8 +302,10 @@ class Invoice
      */
     public function setUuid($uuid)
     {
-        if (!Uuid::isValid($uuid)) {
-            throw new ValidatorException("UUID Hatalı");
+        $uuid = trim((string) $uuid);
+
+        if ($uuid !== "" && !Uuid::isValid($uuid)) {
+            throw new ValidatorException("UUID Hatalı: " . $uuid);
         }
 
         $this->uuid = $uuid;
