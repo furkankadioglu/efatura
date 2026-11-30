@@ -11,6 +11,9 @@ hataların giderilmesi için hazırlandı. Geriye dönük uyumu bozan değişikl
   `furkankadioglu/efatura` olarak düzeltildi.
 - PHP üst sınırı (`<=8.2.10`) kaldırıldı; PHP 7.2.5 ve üstü (8.x dahil)
   destekleniyor.
+- **Guzzle 6 desteği kaldırıldı, en düşük Guzzle sürümü 7.15.2.** Daha eski
+  Guzzle ve guzzlehttp/psr7 sürümlerinde bilinen güvenlik açıkları var
+  (çerez kapsamı, proxy başlıkları, host doğrulaması vb.).
 - **`mpdf/mpdf` artık zorunlu değil.** PDF çıktısı kullanıyorsanız
   `composer require mpdf/mpdf` ile ayrıca kurun.
 
