@@ -1,6 +1,6 @@
 # Değişiklik Günlüğü
 
-## 2.0.0 (yayınlanmadı)
+## 2.0.0 (2026-11-30)
 
 Bu sürüm GİB e-Arşiv Portal'daki değişikliklere uyum ve yıllardır biriken
 hataların giderilmesi için hazırlandı. Geriye dönük uyumu bozan değişiklikler
