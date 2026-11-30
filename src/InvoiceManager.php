@@ -877,13 +877,17 @@ class InvoiceManager
     }
 
     /**
-     * Initialize SMS Verification
+     * Portalda kayıtlı cep telefonu numarası
      *
      * @return string
      */
-    private function initializeSMSVerification()
+    public function getPhoneNumberFromAPI()
     {
         $body = $this->dispatch("EARSIV_PORTAL_TELEFONNO_SORGULA", "RG_BASITTASLAKLAR");
+
+        if (empty($body["data"]["telefon"])) {
+            throw new ApiException("e-Arşiv portalında kayıtlı bir cep telefonu numarası bulunamadı. Numarayı portaldaki kullanıcı bilgilerinden tanımlayın.", 0, null, $body);
+        }
 
         return $body["data"]["telefon"];
     }
@@ -891,18 +895,24 @@ class InvoiceManager
     /**
      * Send SMS verification code
      *
-     * @param string $phoneNumber optional
+     * Not: GİB test ortamı SMS onayını desteklemez ("Bu işlem için yetkiniz yok").
+     *
+     * @param string $phoneNumber Kullanılmıyor; GİB yalnızca portalda kayıtlı numaraya SMS gönderir.
      * @return string Operation id
      */
     public function sendSMSVerification($phoneNumber = null)
     {
-        $getPhoneNumber = $this->initializeSMSVerification();
+        $phoneNumber = $this->getPhoneNumberFromAPI();
 
         $body = $this->dispatch("EARSIV_PORTAL_SMSSIFRE_GONDER", "RG_SMSONAY", [
-            "CEPTEL" => $getPhoneNumber,
+            "CEPTEL" => $phoneNumber,
             "KCEPTEL" => false,
             "TIP" => ""
         ]);
+
+        if (empty($body["data"]["oid"])) {
+            throw new ApiException("SMS gönderilemedi, operasyon numarası (oid) alınamadı.", 0, null, $body);
+        }
 
         $this->oid = $body["data"]["oid"];
 
@@ -912,25 +922,126 @@ class InvoiceManager
     /**
      * Verify SMS code and sign invoices
      *
-     * @param string $code
-     * @param string $operationId
+     * İmzalanacak faturalar $invoices ile verilebilir: Invoice nesneleri, ETTN
+     * dizgeleri ya da getInvoicesFromAPI()/getEttnInvoiceFromAPIArray()
+     * satırları. Verilmezse en son listelenen faturalardan onaylanmamış
+     * olanlar kullanılır (eski davranış). Birden fazla fatura tek SMS ile
+     * imzalanabilir.
+     *
+     * @param string $code SMS ile gelen kod
+     * @param string|null $operationId sendSMSVerification() dönüşü
+     * @param array|Invoice|string|null $invoices
      * @return boolean
      */
-    public function verifySMSCode($code, $operationId)
+    public function verifySMSCode($code, $operationId = null, $invoices = null)
     {
-        $body = $this->dispatch("0lhozfib5410mp", "RG_SMSONAY", [
-            "SIFRE" => $code,
-            "OID" => $operationId,
-            "OPR" => 1,
-            "DATA" => $this->invoices,
-        ]);
+        $operationId = $operationId ?: $this->oid;
 
-        if (!isset($body["data"]["sonuc"])) {
-            return false;
+        if (!$operationId) {
+            throw new NullDataException("SMS operasyon numarası (oid) yok. Önce sendSMSVerification() çağırın.");
         }
 
-        if ($body["data"]["sonuc"] == 0) {
-            return false;
+        $documents = $this->normalizeDocumentsToSign($invoices === null ? $this->invoices : $invoices);
+
+        if (!$documents) {
+            throw new NullDataException("İmzalanacak (onaylanmamış) fatura bulunamadı.");
+        }
+
+        $body = $this->dispatch("0lhozfib5410mp", "RG_SMSONAY", [
+            "DATA" => array_map(function ($document) {
+                return ["belgeTuru" => $document["belgeTuru"], "ettn" => $document["ettn"]];
+            }, $documents),
+            "SIFRE" => (string) $code,
+            "OID" => $operationId,
+            "OPR" => 1,
+        ]);
+
+        if (isset($body["data"]["sonuc"]) && (string) $body["data"]["sonuc"] === "1") {
+            return true;
+        }
+
+        // GİB bazı durumlarda imza başarılı olduğu halde "sonuc" alanını boş
+        // döndürüyor. Bu durumda faturaların onay durumuna bakılır.
+        if (!isset($body["data"]["sonuc"]) || (string) $body["data"]["sonuc"] === "") {
+            return $this->areDocumentsSigned($documents);
+        }
+
+        return false;
+    }
+
+    /**
+     * İmzalanacak belgeleri [ettn, belgeTuru, tarih] biçimine getirir
+     *
+     * @param mixed $invoices
+     * @return array
+     */
+    protected function normalizeDocumentsToSign($invoices)
+    {
+        if ($invoices instanceof Invoice || is_string($invoices)) {
+            $invoices = [$invoices];
+        }
+
+        $documents = [];
+
+        foreach ((array) $invoices as $item) {
+            if ($item instanceof Invoice) {
+                $document = ["ettn" => $item->getUuid(), "belgeTuru" => "FATURA", "tarih" => $item->getDate()];
+            } elseif (is_string($item)) {
+                $document = ["ettn" => $item, "belgeTuru" => "FATURA", "tarih" => null];
+            } elseif (is_array($item) && !empty($item["ettn"])) {
+                // Silinmiş ya da zaten onaylanmış faturalar imzaya gönderilmez.
+                if (isset($item["onayDurumu"]) && $item["onayDurumu"] !== "Onaylanmadı") {
+                    continue;
+                }
+                $document = [
+                    "ettn" => $item["ettn"],
+                    "belgeTuru" => !empty($item["belgeTuru"]) ? $item["belgeTuru"] : "FATURA",
+                    "tarih" => isset($item["belgeTarihi"]) ? str_replace("-", "/", $item["belgeTarihi"]) : null,
+                ];
+            } else {
+                continue;
+            }
+
+            if ($document["ettn"]) {
+                $documents[$document["ettn"]] = $document;
+            }
+        }
+
+        return array_values($documents);
+    }
+
+    /**
+     * Belgelerin hepsi "Onaylandı" durumunda mı?
+     *
+     * @param array $documents
+     * @return boolean
+     */
+    protected function areDocumentsSigned(array $documents)
+    {
+        $dates = [];
+        foreach ($documents as $document) {
+            $date = $document["tarih"] ? \DateTime::createFromFormat("!d/m/Y", $document["tarih"]) : false;
+            if (!$date) {
+                return false;
+            }
+            $dates[] = $date;
+        }
+
+        $today = new \DateTime("today");
+        $start = min($dates);
+        $end = max(array_merge($dates, [$today]));
+
+        $status = [];
+        foreach ($this->fetchDrafts($start->format("d/m/Y"), $end->format("d/m/Y")) as $row) {
+            if (isset($row["ettn"], $row["onayDurumu"])) {
+                $status[$row["ettn"]] = $row["onayDurumu"];
+            }
+        }
+
+        foreach ($documents as $document) {
+            if (!isset($status[$document["ettn"]]) || $status[$document["ettn"]] !== "Onaylandı") {
+                return false;
+            }
         }
 
         return true;
