@@ -1,4 +1,7 @@
-vendor/*
+vendor/
+composer.lock
+.phpunit.result.cache
+.phpunit.cache/
 .DS_Store
 example/test.php
 example/ge.php

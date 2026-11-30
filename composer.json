@@ -1,16 +1,17 @@
 {
-    "name": "ugurisik/efatura",
-    "description": "EFatura",
+    "name": "furkankadioglu/efatura",
+    "description": "GİB e-Arşiv Portal üzerinden PHP ile e-Arşiv fatura oluşturma, imzalama ve sorgulama kütüphanesi.",
+    "type": "library",
     "keywords": [
         "efatura",
         "fatura",
         "e-fatura",
         "e-arşiv",
-        "earşiv"
+        "earşiv",
+        "gib"
     ],
-    "homepage": "https://github.com/ugurisik/efatura",
+    "homepage": "https://github.com/furkankadioglu/efatura",
     "license": "MIT",
-    "version": "1.9.4",
     "authors": [
         {
             "name": "Furkan Kadıoğlu",
@@ -19,22 +20,32 @@
         }
     ],
     "require": {
-        "php": ">=5.5.9 <=8.2.10",
+        "php": ">=7.2.5",
+        "ext-json": "*",
         "guzzlehttp/guzzle": "^6.5|^7.0",
         "ramsey/uuid": "^3.7|^4.0",
-        "kwn/number-to-words": "^1.9",
-        "mpdf/mpdf": "^8.0"
+        "kwn/number-to-words": "^1.9|^2.0"
     },
     "require-dev": {
-        "phpunit/phpunit": "^9.0"
+        "phpunit/phpunit": "^8.5|^9.6"
+    },
+    "suggest": {
+        "mpdf/mpdf": "getInvoicePDF() ile faturayı PDF olarak almak için gerekir (^8.0)."
     },
     "autoload": {
         "psr-4": {
             "furkankadioglu\\eFatura\\": "src/"
         }
     },
-    "scripts": {
-        "test": "phpunit --debug"
+    "autoload-dev": {
+        "psr-4": {
+            "furkankadioglu\\eFatura\\Tests\\": "tests/"
+        }
     },
-    "minimum-stability": "stable"
+    "scripts": {
+        "test": "phpunit",
+        "test-integration": "phpunit --group integration"
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
 }
