@@ -532,13 +532,16 @@ class InvoiceManager
      *
      * @param string $startDate
      * @param string $endDate
+     * @param string $hourlySearchInterval Portalın saatlik arama aralığı ("NONE" = tüm gün)
      * @return array
      */
-    public function getInvoicesMeFromAPI($startDate, $endDate)
+    public function getInvoicesMeFromAPI($startDate, $endDate, $hourlySearchInterval = "NONE")
     {
+        // hourlySearchInterval gönderilmezse portal NullPointerException dönüyor.
         $body = $this->dispatch("EARSIV_PORTAL_ADIMA_KESILEN_BELGELERI_GETIR", "RG_ALICI_TASLAKLAR", [
             "baslangic" => $startDate,
             "bitis" => $endDate,
+            "hourlySearchInterval" => $hourlySearchInterval,
         ]);
 
         // Array tipinden verilen tarih aralığında yer alan faturalar dönüyor
