@@ -727,22 +727,39 @@ class InvoiceManager
     }
 
     /**
-     * PDF Export
+     * PDF Export (mpdf/mpdf paketi gerekir: composer require mpdf/mpdf)
+     *
+     * Varsayılan olarak PDF'i tarayıcıya basar (eski davranış). Dosyaya
+     * kaydetmek için $destination = "F" ve $fileName = "/yol/fatura.pdf",
+     * içerik olarak almak için $destination = "S" kullanın.
+     *
+     * Not: PDF, portalın HTML çıktısından mPDF ile üretilir; görünüm portalın
+     * kendi PDF'iyle birebir aynı olmayabilir. Resmi çıktı için
+     * downloadInvoiceZip() kullanın.
      *
      * @param Invoice $invoice
      * @param boolean $signed
+     * @param string $fileName
+     * @param string $destination mPDF çıktı hedefi: I (tarayıcı), D (indir), F (dosya), S (string)
      * @return mixed
      */
-    public function getInvoicePDF(?Invoice $invoice = null, $signed = true)
+    public function getInvoicePDF(?Invoice $invoice = null, $signed = true, $fileName = "", $destination = "")
     {
+        if (!class_exists(Mpdf::class)) {
+            throw new \RuntimeException("PDF çıktısı için mpdf/mpdf paketi gerekli: composer require mpdf/mpdf");
+        }
+
         $data = $this->getInvoiceHTML($invoice, $signed);
         $mpdf = new Mpdf();
         $mpdf->WriteHTML($data);
-        return $mpdf->Output();
+        return $mpdf->Output($fileName, $destination);
     }
 
     /**
-     * Cancel an invoice
+     * Cancel (delete) a draft invoice
+     *
+     * Yalnızca onaylanmamış taslakları siler. İmzalanmış bir fatura için
+     * createCancellationRequest() ile iptal talebi oluşturun.
      *
      * @param Invoice $invoice
      * @param string $reason
@@ -752,16 +769,41 @@ class InvoiceManager
     {
         $invoice = $this->resolveInvoiceWithUuid($invoice);
 
-        $body = $this->dispatch("EARSIV_PORTAL_FATURA_SIL", "RG_BASITTASLAKLAR", [
-            "silinecekler" => [$invoice->getSummary()],
+        $body = $this->dispatch("EARSIV_PORTAL_FATURA_SIL", "RG_TASLAKLAR", [
+            "silinecekler" => [[
+                "belgeTuru" => "FATURA",
+                "ettn" => $invoice->getUuid(),
+            ]],
             "aciklama" => $reason
         ]);
 
         if (!isset($body["data"]) || !is_string($body["data"]) || strpos($body["data"], "başarıyla") === false) {
-            throw new ApiException("Fatura iptal edilemedi.", 0, null, $body);
+            $message = isset($body["data"]) && is_string($body["data"]) ? $body["data"] : "Bilinmeyen hata";
+            throw new ApiException("Fatura silinemedi: " . $message, 0, null, $body);
         }
 
         return true;
+    }
+
+    /**
+     * İmzalanmış bir e-Arşiv fatura için iptal talebi oluşturur
+     *
+     * @param Invoice $invoice
+     * @param string $explanation Talep açıklaması
+     * @return string Portalın yanıt mesajı
+     */
+    public function createCancellationRequest(?Invoice $invoice = null, $explanation = "Yanlış İşlem")
+    {
+        $invoice = $this->resolveInvoiceWithUuid($invoice);
+
+        $body = $this->dispatch("EARSIV_PORTAL_IPTAL_TALEBI_OLUSTUR", "RG_TASLAKLAR", [
+            "ettn" => $invoice->getUuid(),
+            "onayDurumu" => "Onaylandı",
+            "belgeTuru" => "FATURA",
+            "talepAciklama" => $explanation,
+        ]);
+
+        return $body["data"];
     }
 
     /**
@@ -784,6 +826,11 @@ class InvoiceManager
     /**
      * Get download url
      *
+     * Not: GİB indirme bağlantısını token'ı alan IP adresine bağlar. Bağlantı
+     * başka bir makineden (ör. müşterinin tarayıcısından) açılırsa
+     * "Oturum geçersiz (clientIP)" hatası alınır. Dosyayı sunucuda indirmek
+     * için downloadInvoiceZip() / saveInvoiceZip() kullanın.
+     *
      * @param Invoice $invoice
      * @param boolean $signed
      * @return string
@@ -792,9 +839,63 @@ class InvoiceManager
     {
         $invoice = $this->resolveInvoiceWithUuid($invoice);
 
-        $signed = $signed ? "Onaylandı" : "Onaylanmadı";
+        return $this->getBaseUrl() . self::DOWNLOAD_PATH . "?" . http_build_query([
+            "token" => $this->token,
+            "ettn" => $invoice->getUuid(),
+            "belgeTip" => "FATURA",
+            "onayDurumu" => $signed ? "Onaylandı" : "Onaylanmadı",
+            "cmd" => "EARSIV_PORTAL_BELGE_INDIR",
+        ]);
+    }
 
-        return $this->getBaseUrl() . "/earsiv-services/download?token={$this->token}&ettn={$invoice->getUuid()}&belgeTip=FATURA&onayDurumu={$signed}&cmd=EARSIV_PORTAL_BELGE_INDIR";
+    /**
+     * Faturayı (XML + HTML içeren) zip olarak indirir ve içeriğini döndürür
+     *
+     * @param Invoice $invoice
+     * @param boolean $signed
+     * @return string zip içeriği
+     */
+    public function downloadInvoiceZip(?Invoice $invoice = null, $signed = true)
+    {
+        $response = $this->client->request("GET", $this->getDownloadURL($invoice, $signed), [
+            "headers" => $this->getRequestHeaders(),
+        ]);
+
+        $content = (string) $response->getBody();
+
+        if (substr($content, 0, 2) !== "PK") {
+            $body = json_decode($content, true);
+            if (is_array($body)) {
+                $this->checkError($body);
+            }
+            $preview = trim(preg_replace('/\s+/', ' ', strip_tags($content)));
+            throw new ApiException("Fatura indirilemedi: " . mb_substr($preview, 0, 200), 0, null, is_array($body) ? $body : ["raw" => $content]);
+        }
+
+        return $content;
+    }
+
+    /**
+     * Faturayı zip olarak diske kaydeder
+     *
+     * @param string $path Kaydedilecek dosya yolu (ör. /tmp/fatura.zip) ya da klasör
+     * @param Invoice $invoice
+     * @param boolean $signed
+     * @return string Kaydedilen dosyanın yolu
+     */
+    public function saveInvoiceZip($path, ?Invoice $invoice = null, $signed = true)
+    {
+        $content = $this->downloadInvoiceZip($invoice, $signed);
+
+        if (is_dir($path)) {
+            $path = rtrim($path, "/\\") . DIRECTORY_SEPARATOR . $this->invoice->getUuid() . ".zip";
+        }
+
+        if (file_put_contents($path, $content) === false) {
+            throw new \RuntimeException("Dosya kaydedilemedi: " . $path);
+        }
+
+        return $path;
     }
 
     /**
