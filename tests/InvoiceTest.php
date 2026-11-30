@@ -1,7 +1,8 @@
 <?php
 
-namespace furkankadioglu\eFatura;
+namespace furkankadioglu\eFatura\Tests;
 
+use furkankadioglu\eFatura\Exceptions\ValidatorException;
 use furkankadioglu\eFatura\Models\Country;
 use furkankadioglu\eFatura\Models\CurrencyType;
 use furkankadioglu\eFatura\Models\Invoice;
@@ -17,7 +18,6 @@ class InvoiceTest extends TestCase
      */
     public function setAndGetAllInvoiceVariables()
     {
-        $client = new InvoiceManager();
         $inv = new Invoice();
         $uuid = Uuid::uuid1()->toString();
         $inv->setUuid($uuid);
@@ -131,5 +131,57 @@ class InvoiceTest extends TestCase
         $this->assertEquals("TRY", CurrencyType::TURK_LIRASI);
         $this->assertEquals("HKSKOMISYONCU", InvoiceType::HAL_TIPI_FATURA_KOMISYONCU);
         $this->assertEquals("DAY", UnitType::GUN);
+    }
+
+    /**
+     * @test
+     */
+    public function newInvoiceHasNoEttnUntilPortalCreatesIt()
+    {
+        $this->assertSame("", (new Invoice())->getUuid());
+        $this->assertSame("", (new Invoice(["date" => "01/01/2026"]))->getUuid());
+
+        $inv = new Invoice();
+        $inv->mapWithTurkishKeys(["faturaTarihi" => "01/01/2026"]);
+        $this->assertSame("", $inv->getUuid());
+        $this->assertSame("01/01/2026", $inv->getDate());
+    }
+
+    /**
+     * @test
+     */
+    public function invalidUuidThrows()
+    {
+        $this->expectException(ValidatorException::class);
+        (new Invoice())->setUuid("not-a-uuid");
+    }
+
+    /**
+     * @test
+     */
+    public function invalidUuidInDataThrows()
+    {
+        $this->expectException(ValidatorException::class);
+        $inv = new Invoice();
+        $inv->mapWithTurkishKeys(["faturaUuid" => "12345"]);
+    }
+
+    /**
+     * @test
+     */
+    public function exportUsesPortalKeys()
+    {
+        $inv = new Invoice();
+        $inv->mapWithTurkishKeys([
+            "faturaTarihi" => "01/01/2026",
+            "vknTckn" => "11111111111",
+            "malHizmetTable" => [["malHizmet" => "Test", "kdvOrani" => 20]],
+        ]);
+
+        $export = $inv->export();
+        $this->assertSame("01/01/2026", $export["faturaTarihi"]);
+        $this->assertSame("11111111111", $export["vknTckn"]);
+        $this->assertSame("5000/30000", $export["hangiTip"]);
+        $this->assertSame([["malHizmet" => "Test", "kdvOrani" => 20]], $export["malHizmetTable"]);
     }
 }
