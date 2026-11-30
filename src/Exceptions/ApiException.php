@@ -7,7 +7,7 @@ class ApiException extends Exception
 {
     protected $responseData;
 
-    public function __construct($message = null, $code = 0, Exception $previous = null, $responseData = [])
+    public function __construct($message = null, $code = 0, ?Exception $previous = null, $responseData = [])
     {
         $this->responseData = $responseData;
 

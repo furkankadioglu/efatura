@@ -9,6 +9,7 @@ use furkankadioglu\eFatura\Exceptions\TestEnvironmentException;
 use furkankadioglu\eFatura\Models\Invoice;
 use furkankadioglu\eFatura\Models\UserInformations;
 use GuzzleHttp\Client;
+use GuzzleHttp\ClientInterface;
 use Ramsey\Uuid\Uuid;
 use Mpdf\Mpdf;
 
@@ -26,6 +27,8 @@ class InvoiceManager
     const DISPATCH_PATH = "/earsiv-services/dispatch";
     const TOKEN_PATH = "/earsiv-services/assos-login";
     const REFERRER_PATH = "/intragiris.html";
+    const ESIGN_PATH = "/earsiv-services/esign";
+    const DOWNLOAD_PATH = "/earsiv-services/download";
 
     /**
      * Username field for auth
@@ -44,7 +47,7 @@ class InvoiceManager
     /**
      * Guzzle client variable
      *
-     * @var GuzzleHttp\Client
+     * @var \GuzzleHttp\ClientInterface
      */
     protected $client;
 
@@ -118,18 +121,63 @@ class InvoiceManager
         "pragma" => "no-cache",
         "sec-fetch-mode" => "cors",
         "sec-fetch-site" => "same-origin",
-        "User-Agent" => "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.67 Safari/537.36", // Dummy UA
+        "User-Agent" => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36", // Dummy UA
+    ];
+
+    /**
+     * Default guzzle options
+     *
+     * @var array
+     */
+    protected $clientOptions = [
+        "timeout" => 60,
+        "connect_timeout" => 15,
     ];
 
     /**
      * Base construct method for guzzle and connection settings
+     *
+     * @param \GuzzleHttp\ClientInterface|null $client Özel bir Guzzle istemcisi (proxy, test vb. için)
      */
-    public function __construct()
+    public function __construct(?ClientInterface $client = null)
     {
         $this->referrer = $this->getBaseUrl() . self::REFERRER_PATH;
-        $this->headers["referrer"] = $this->referrer;
+        $this->client = $client ?: new Client($this->clientOptions);
+    }
 
-        $this->client = new Client($this->headers);
+    /**
+     * Set a custom guzzle client (proxy, timeout, mock vb. için)
+     *
+     * @param \GuzzleHttp\ClientInterface $client
+     * @return $this
+     */
+    public function setHttpClient(ClientInterface $client)
+    {
+        $this->client = $client;
+        return $this;
+    }
+
+    /**
+     * Get guzzle client
+     *
+     * @return \GuzzleHttp\ClientInterface
+     */
+    public function getHttpClient()
+    {
+        return $this->client;
+    }
+
+    /**
+     * Request headers (Referer, seçili ortama göre belirlenir)
+     *
+     * @param array|null $headers
+     * @return array
+     */
+    protected function getRequestHeaders($headers = null)
+    {
+        $this->referrer = $this->getBaseUrl() . self::REFERRER_PATH;
+
+        return array_merge($this->headers, ["Referer" => $this->referrer], $headers ?: []);
     }
 
     /**
@@ -152,7 +200,8 @@ class InvoiceManager
      */
     public function setDebugMode($status)
     {
-        $this->debugMode = $status;
+        $this->debugMode = (bool) $status;
+        $this->referrer = $this->getBaseUrl() . self::REFERRER_PATH;
         return $this;
     }
 
@@ -168,25 +217,29 @@ class InvoiceManager
         return $this;
     }
 
+    /**
+     * Get test credentials from GİB test portal (or set given ones)
+     *
+     * @param string|null $username
+     * @param string|null $password
+     * @return furkankadioglu\eFatura\InvoiceManager
+     */
     public function setTestCredentials($username = null, $password = null)
     {
-    	if($username && $password){
+        if ($username && $password) {
             $this->username = $username;
             $this->password = $password;
             return $this;
         }
-	    
-        $response = $this->client->post($this->getBaseUrl() . "/earsiv-services/esign", [
-            "form_params" => [
-                "assoscmd" => "kullaniciOner",
-                "rtype" => "json",
-            ]
+
+        $body = $this->sendRequestAndGetBody(self::ESIGN_PATH, [
+            "assoscmd" => "kullaniciOner",
+            "rtype" => "json",
         ]);
-        $body = json_decode($response->getBody(), true);
 
         $this->checkError($body);
 
-        if (isset($body["userid"]) and $body["userid"] == "") {
+        if (empty($body["userid"])) {
             throw new TestEnvironmentException("eArsiv test kullanıcısı alınamadı. Lütfen daha sonra deneyin.");
         }
 
@@ -218,16 +271,15 @@ class InvoiceManager
     public function setToken($token)
     {
         $this->token = $token;
-        return $token;
+        return $this;
     }
 
     /**
      * Getter function for token
      *
-     * @param string $token
-     * @return furkankadioglu\eFatura\InvoiceManager
+     * @return string|null
      */
-    public function getToken($token)
+    public function getToken()
     {
         return $this->token;
     }
@@ -279,12 +331,49 @@ class InvoiceManager
      */
     private function sendRequestAndGetBody($url, $parameters, $headers = null)
     {
-        $response = $this->client->post($this->getBaseUrl() . "$url", [
-            "headers" => $headers ? $headers : $this->headers,
+        $response = $this->client->request("POST", $this->getBaseUrl() . $url, [
+            "headers" => $this->getRequestHeaders($headers),
             "form_params" => $parameters
         ]);
 
-        $body = json_decode($response->getBody(), true);
+        $raw = (string) $response->getBody();
+        $body = json_decode($raw, true);
+
+        if (!is_array($body)) {
+            $preview = trim(preg_replace('/\s+/', ' ', strip_tags($raw)));
+            throw new ApiException(
+                "GİB sunucusundan beklenmeyen bir yanıt alındı (HTTP " . $response->getStatusCode() . "): " . mb_substr($preview, 0, 200),
+                0,
+                null,
+                ["raw" => $raw]
+            );
+        }
+
+        return $body;
+    }
+
+    /**
+     * Send a dispatch command and return checked response
+     *
+     * @param string $cmd
+     * @param string $pageName
+     * @param array $data
+     * @param array|null $headers
+     * @return array
+     */
+    protected function dispatch($cmd, $pageName, $data = [], $headers = null)
+    {
+        $parameters = [
+            "cmd" => $cmd,
+            "callid" => Uuid::uuid1()->toString(),
+            "pageName" => $pageName,
+            "token" => $this->token,
+            "jp" => json_encode(empty($data) ? new \stdClass() : $data),
+        ];
+
+        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters, $headers);
+        $this->checkError($body);
+
         return $body;
     }
 
@@ -304,8 +393,12 @@ class InvoiceManager
             "parola" => "1"
         ];
 
-        $body = $this->sendRequestAndGetBody(self::TOKEN_PATH, $parameters, []);
+        $body = $this->sendRequestAndGetBody(self::TOKEN_PATH, $parameters);
         $this->checkError($body);
+
+        if (empty($body["token"])) {
+            throw new ApiException("GİB oturumu açılamadı, token alınamadı. Kullanıcı adı ve şifrenizi kontrol edin.", 0, null, $body);
+        }
 
         return $this->token = $body["token"];
     }
@@ -323,7 +416,7 @@ class InvoiceManager
             "token" => $this->token,
         ];
 
-        $body = $this->sendRequestAndGetBody(self::TOKEN_PATH, $parameters, []);
+        $body = $this->sendRequestAndGetBody(self::TOKEN_PATH, $parameters);
         $this->checkError($body);
         $this->token = null;
         return true;
@@ -337,9 +430,36 @@ class InvoiceManager
      */
     private function checkError($jsonData)
     {
-        if (isset($jsonData["error"])) {
-            throw new ApiException("Sunucu taraflı bir hata oluştu!", 0, null, $jsonData);
+        if (!isset($jsonData["error"]) && empty($jsonData["data"]["hata"])) {
+            return;
         }
+
+        $messages = [];
+
+        if (isset($jsonData["messages"]) && is_array($jsonData["messages"])) {
+            foreach ($jsonData["messages"] as $message) {
+                if (is_array($message) && !empty($message["text"])) {
+                    $messages[] = $message["text"];
+                } elseif (is_string($message) && $message !== "") {
+                    $messages[] = $message;
+                }
+            }
+        }
+
+        if (isset($jsonData["error"]) && is_string($jsonData["error"]) && !is_numeric($jsonData["error"])) {
+            $messages[] = $jsonData["error"];
+        }
+
+        if (!empty($jsonData["data"]["hata"]) && is_string($jsonData["data"]["hata"])) {
+            $messages[] = $jsonData["data"]["hata"];
+        }
+
+        $text = "Sunucu taraflı bir hata oluştu!";
+        if ($messages) {
+            $text .= " " . implode(" ", array_unique($messages));
+        }
+
+        throw new ApiException($text, 0, null, $jsonData);
     }
 
     /**
@@ -382,18 +502,7 @@ class InvoiceManager
      */
     public function getCompanyInfo($taxNr)
     {
-        $parameters = [
-            "cmd" => "SICIL_VEYA_MERNISTEN_BILGILERI_GETIR",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_BASITFATURA",
-            "token" => $this->token,
-            "jp" => '{"vknTcknn":"' . $taxNr . '"}'
-        ];
-
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-        $this->checkError($body);
-
-        return $body;
+        return $this->dispatch("SICIL_VEYA_MERNISTEN_BILGILERI_GETIR", "RG_BASITFATURA", ["vknTcknn" => (string) $taxNr]);
     }
 
     /**
@@ -405,38 +514,38 @@ class InvoiceManager
      */
     public function getInvoicesFromAPI($startDate, $endDate)
     {
-        $parameters = [
-            "cmd" => "EARSIV_PORTAL_TASLAKLARI_GETIR",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_BASITTASLAKLAR",
-            "token" => $this->token,
-            "jp" => '{"baslangic":"' . $startDate . '","bitis":"' . $endDate . '","hangiTip":"5000/30000", "table":[]}'
-        ];
-
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-        $this->checkError($body);
+        $body = $this->dispatch("EARSIV_PORTAL_TASLAKLARI_GETIR", "RG_BASITTASLAKLAR", [
+            "baslangic" => $startDate,
+            "bitis" => $endDate,
+            "hangiTip" => "5000/30000",
+            "table" => [],
+        ]);
 
         // Array tipinden verilen tarih aralığında yer alan faturalar dönüyor
-        $this->invoices = $body['data'];
+        $this->invoices = isset($body["data"]) && is_array($body["data"]) ? $body["data"] : [];
 
         return $body;
     }
-   public function getInvoicesMeFromAPI($startDate, $endDate) //Adımıza Düzenlenen faturaları sorgulama
-      {
-          $parameters = [
-              "cmd" => "EARSIV_PORTAL_ADIMA_KESILEN_BELGELERI_GETIR",
-              "callid" => Uuid::uuid1()->toString(),
-              "pageName" => "RG_ALICI_TASLAKLAR",
-              "token" => $this->token,
-              "jp" => '{"baslangic":"' . $startDate . '","bitis":"' . $endDate . ' " }' ];
-          $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-          $this->checkError($body);
- 
-          // Array tipinden verilen tarih aralığında yer alan faturalar dönüyor
-          $this->invoices = $body['data'];
- 
-          return $body;
-      }
+
+    /**
+     * Adımıza düzenlenen faturaları sorgulama
+     *
+     * @param string $startDate
+     * @param string $endDate
+     * @return array
+     */
+    public function getInvoicesMeFromAPI($startDate, $endDate)
+    {
+        $body = $this->dispatch("EARSIV_PORTAL_ADIMA_KESILEN_BELGELERI_GETIR", "RG_ALICI_TASLAKLAR", [
+            "baslangic" => $startDate,
+            "bitis" => $endDate,
+        ]);
+
+        // Array tipinden verilen tarih aralığında yer alan faturalar dönüyor
+        $this->invoices = isset($body["data"]) && is_array($body["data"]) ? $body["data"] : [];
+
+        return $body;
+    }
 
     /**
      * Get main three menu from api
@@ -445,32 +554,18 @@ class InvoiceManager
      */
     public function getMainTreeMenuFromAPI()
     {
-
-        $headers = [
-            "referrer" => $this->referrer
-        ];
-
-        $parameters = [
-            "cmd" => "getUserMenu",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "MAINTREEMENU",
-            "token" => $this->token,
-            "jp" => '{"ANONIM_LOGIN":"1"}'
-        ];
-
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters, $headers);
-        $this->checkError($body);
+        $body = $this->dispatch("getUserMenu", "MAINTREEMENU", ["ANONIM_LOGIN" => "1"]);
 
         return $body["data"];
     }
 
     /**
-     * Create draft basic invoice
+     * Use given invoice or the current one
      *
-     * @param Invoice $invoice
-     * @return furkankadioglu\eFatura\Models\Invoice
+     * @param Invoice|null $invoice
+     * @return Invoice
      */
-    public function createDraftBasicInvoice(Invoice $invoice = null)
+    protected function resolveInvoice(?Invoice $invoice = null)
     {
         if ($invoice != null) {
             $this->invoice = $invoice;
@@ -480,24 +575,24 @@ class InvoiceManager
             throw new NullDataException("Invoice variable not exist");
         }
 
-        $parameters = [
-            "cmd" => "EARSIV_PORTAL_FATURA_OLUSTUR",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_BASITFATURA",
-            "token" => $this->token,
-            "jp" => "" . json_encode($this->invoice->export()) . ""
-        ];
+        return $this->invoice;
+    }
 
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-        $this->checkError($body);
+    /**
+     * Create draft basic invoice
+     *
+     * @param Invoice $invoice
+     * @return furkankadioglu\eFatura\InvoiceManager
+     */
+    public function createDraftBasicInvoice(?Invoice $invoice = null)
+    {
+        $invoice = $this->resolveInvoice($invoice);
 
-        if ($body["data"] != "Faturanız başarıyla oluşturulmuştur. Düzenlenen Belgeler menüsünden faturanıza ulaşabilirsiniz.") {
-            
-            $responseData = [
-                'error' => $body['data']
-            ];
+        $body = $this->dispatch("EARSIV_PORTAL_FATURA_OLUSTUR", "RG_BASITFATURA", $invoice->export());
 
-            die(json_encode($responseData));
+        if (!isset($body["data"]) || !is_string($body["data"]) || strpos($body["data"], "başarıyla") === false) {
+            $message = isset($body["data"]) && is_string($body["data"]) ? $body["data"] : "Bilinmeyen hata";
+            throw new ApiException("Fatura oluşturulamadı: " . $message, 0, null, $body);
         }
 
         return $this;
@@ -507,33 +602,17 @@ class InvoiceManager
      * Get html invoice
      *
      * @param Invoice $invoice
-     * @return void
+     * @param boolean $signed
+     * @return string
      */
-    public function getInvoiceHTML(Invoice $invoice = null, $signed = true)
+    public function getInvoiceHTML(?Invoice $invoice = null, $signed = true)
     {
-        if ($invoice != null) {
-            $this->invoice = $invoice;
-        }
+        $invoice = $this->resolveInvoice($invoice);
 
-        if ($this->invoice == null) {
-            throw new NullDataException("Invoice variable not exist");
-        }
-
-        $data = [
-            "ettn" => $this->invoice->getUuid(),
+        $body = $this->dispatch("EARSIV_PORTAL_FATURA_GOSTER", "RG_TASLAKLAR", [
+            "ettn" => $invoice->getUuid(),
             "onayDurumu" => $signed ? "Onaylandı" : "Onaylanmadı"
-        ];
-
-        $parameters = [
-            "cmd" => "EARSIV_PORTAL_FATURA_GOSTER",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_TASLAKLAR",
-            "token" => $this->token,
-            "jp" => "" . json_encode($data) . "",
-        ];
-
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-        $this->checkError($body);
+        ]);
 
         return $body["data"];
     }
@@ -543,9 +622,9 @@ class InvoiceManager
      *
      * @param Invoice $invoice
      * @param boolean $signed
-     * @return Mpdf\Mpdf
+     * @return mixed
      */
-    public function getInvoicePDF(Invoice $invoice = null, $signed = true)
+    public function getInvoicePDF(?Invoice $invoice = null, $signed = true)
     {
         $data = $this->getInvoiceHTML($invoice, $signed);
         $mpdf = new Mpdf();
@@ -557,36 +636,19 @@ class InvoiceManager
      * Cancel an invoice
      *
      * @param Invoice $invoice
+     * @param string $reason
      * @return boolean
      */
-    public function cancelInvoice(Invoice $invoice = null, $reason = "Yanlış İşlem")
+    public function cancelInvoice(?Invoice $invoice = null, $reason = "Yanlış İşlem")
     {
-        if ($invoice != null) {
-            $this->invoice = $invoice;
-        }
+        $invoice = $this->resolveInvoice($invoice);
 
-        if ($this->invoice == null) {
-            throw new NullDataException("Invoice variable not exist");
-        }
-
-        $data = [
-            "silinecekler" => [$this->invoice->getSummary()],
+        $body = $this->dispatch("EARSIV_PORTAL_FATURA_SIL", "RG_BASITTASLAKLAR", [
+            "silinecekler" => [$invoice->getSummary()],
             "aciklama" => $reason
-        ];
+        ]);
 
-
-        $parameters = [
-            "cmd" => "EARSIV_PORTAL_FATURA_SIL",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_BASITTASLAKLAR",
-            "token" => $this->token,
-            "jp" => "" . json_encode($data) . "",
-        ];
-
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-        $this->checkError($body);
-
-        if (strpos($body["data"], " fatura başarıyla silindi.") == false) {
+        if (!isset($body["data"]) || !is_string($body["data"]) || strpos($body["data"], "başarıyla") === false) {
             throw new ApiException("Fatura iptal edilemedi.", 0, null, $body);
         }
 
@@ -599,31 +661,13 @@ class InvoiceManager
      * @param Invoice $invoice
      * @return array
      */
-    public function getInvoiceFromAPI(Invoice $invoice = null)
+    public function getInvoiceFromAPI(?Invoice $invoice = null)
     {
-        if ($invoice != null) {
-            $this->invoice = $invoice;
-        }
+        $invoice = $this->resolveInvoice($invoice);
 
-        if ($this->invoice == null) {
-            throw new NullDataException("Invoice variable not exist");
-        }
-
-        $data = [
-            "ettn" => $this->invoice->getUuid()
-        ];
-
-        $parameters = [
-            "cmd" => "EARSIV_PORTAL_FATURA_GETIR",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_BASITFATURA",
-            "token" => $this->token,
-            "jp" => "" . json_encode($data) . "",
-        ];
-
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-
-        $this->checkError($body);
+        $body = $this->dispatch("EARSIV_PORTAL_FATURA_GETIR", "RG_BASITFATURA", [
+            "ettn" => $invoice->getUuid()
+        ]);
 
         return $body["data"];
     }
@@ -635,26 +679,20 @@ class InvoiceManager
      * @param boolean $signed
      * @return string
      */
-    public function getDownloadURL(Invoice $invoice = null, $signed = true)
+    public function getDownloadURL(?Invoice $invoice = null, $signed = true)
     {
-        if ($invoice != null) {
-            $this->invoice = $invoice;
-        }
-
-        if ($this->invoice == null) {
-            throw new NullDataException("Invoice variable not exist");
-        }
+        $invoice = $this->resolveInvoice($invoice);
 
         $signed = $signed ? "Onaylandı" : "Onaylanmadı";
 
-        return $this->getBaseUrl() . "/earsiv-services/download?token={$this->token}&ettn={$this->invoice->getUuid()}&belgeTip=FATURA&onayDurumu={$signed}&cmd=EARSIV_PORTAL_BELGE_INDIR";
+        return $this->getBaseUrl() . "/earsiv-services/download?token={$this->token}&ettn={$invoice->getUuid()}&belgeTip=FATURA&onayDurumu={$signed}&cmd=EARSIV_PORTAL_BELGE_INDIR";
     }
 
     /**
      * Set invoice manager user informations
      *
      * @param furkankadioglu\eFatura\Models\UserInformations $userInformations
-     * @return furkankadioglu\eFatura\Models\Invoice
+     * @return furkankadioglu\eFatura\InvoiceManager
      */
     public function setUserInformations(UserInformations $userInformations)
     {
@@ -679,16 +717,7 @@ class InvoiceManager
      */
     public function getUserInformationsData()
     {
-        $parameters = [
-            "cmd" => "EARSIV_PORTAL_KULLANICI_BILGILERI_GETIR",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_KULLANICI",
-            "token" => $this->token,
-            "jp" => "{}",
-        ];
-
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-        $this->checkError($body);
+        $body = $this->dispatch("EARSIV_PORTAL_KULLANICI_BILGILERI_GETIR", "RG_KULLANICI");
 
         $userInformations = new UserInformations($body["data"]);
         return $this->userInformations = $userInformations;
@@ -704,22 +733,15 @@ class InvoiceManager
      */
     public function getEttnInvoiceFromAPIArray($startDate, $endDate, $ettn)
     {
-        $parameters = [
-            "cmd" => "EARSIV_PORTAL_TASLAKLARI_GETIR",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_BASITTASLAKLAR",
-            "token" => $this->token,
-            "jp" => '{"baslangic":"' . $startDate . '","bitis":"' . $endDate . '","hangiTip":"5000/30000", "table":[]}'
-        ];
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-        $this->checkError($body);
-        $data = $body['data'];
-        $dataFiltered = array();
-        foreach($data as $item){
-	        if($item["onayDurumu"] == "Onaylanmadı" AND in_array($item["ettn"], $ettn)){
-		        array_push($dataFiltered, $item);
-	        }
+        $this->getInvoicesFromAPI($startDate, $endDate);
+
+        $dataFiltered = [];
+        foreach ($this->invoices as $item) {
+            if ($item["onayDurumu"] == "Onaylanmadı" && in_array($item["ettn"], (array) $ettn)) {
+                $dataFiltered[] = $item;
+            }
         }
+
         $this->invoices = $dataFiltered;
         return $dataFiltered;
     }
@@ -727,10 +749,10 @@ class InvoiceManager
     /**
      * Send user informations data
      *
-     * @param Invoice $invoice
+     * @param UserInformations $userInformations
      * @return array
      */
-    public function sendUserInformationsData(UserInformations $userInformations = null)
+    public function sendUserInformationsData(?UserInformations $userInformations = null)
     {
         if ($userInformations != null) {
             $this->userInformations = $userInformations;
@@ -740,16 +762,7 @@ class InvoiceManager
             throw new NullDataException("User informations data not exist");
         }
 
-        $parameters = [
-            "cmd" => "EARSIV_PORTAL_KULLANICI_BILGILERI_KAYDET",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_KULLANICI",
-            "token" => $this->token,
-            "jp" => "" . json_encode($this->userInformations->export()) . "",
-        ];
-
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-        $this->checkError($body);
+        $body = $this->dispatch("EARSIV_PORTAL_KULLANICI_BILGILERI_KAYDET", "RG_KULLANICI", $this->userInformations->export());
 
         return $body["data"];
     }
@@ -757,52 +770,30 @@ class InvoiceManager
     /**
      * Initialize SMS Verification
      *
-     * @return boolean
+     * @return string
      */
-     
-     private function initializeSMSVerification()
-     {
-        $parameters = [
-            "cmd" => "EARSIV_PORTAL_TELEFONNO_SORGULA",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_BASITTASLAKLAR",
-            "token" => $this->token,
-            "jp" => "{}",
-        ];
-
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-        $this->checkError($body);
+    private function initializeSMSVerification()
+    {
+        $body = $this->dispatch("EARSIV_PORTAL_TELEFONNO_SORGULA", "RG_BASITTASLAKLAR");
 
         return $body["data"]["telefon"];
     }
-    
-    
+
     /**
-     * Send user informations data
+     * Send SMS verification code
      *
      * @param string $phoneNumber optional
-     * @return array
+     * @return string Operation id
      */
     public function sendSMSVerification($phoneNumber = null)
     {
         $getPhoneNumber = $this->initializeSMSVerification();
-        
-        $data = [
+
+        $body = $this->dispatch("EARSIV_PORTAL_SMSSIFRE_GONDER", "RG_SMSONAY", [
             "CEPTEL" => $getPhoneNumber,
             "KCEPTEL" => false,
             "TIP" => ""
-        ];
-
-        $parameters = [
-            "cmd" => "EARSIV_PORTAL_SMSSIFRE_GONDER",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_SMSONAY",
-            "token" => $this->token,
-            "jp" => "" . json_encode($data) . "",
-        ];
-
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-        $this->checkError($body);
+        ]);
 
         $this->oid = $body["data"]["oid"];
 
@@ -810,38 +801,26 @@ class InvoiceManager
     }
 
     /**
-     * Send user informations data
+     * Verify SMS code and sign invoices
      *
-     * @param string $phoneNumber
-     * @return array
+     * @param string $code
+     * @param string $operationId
+     * @return boolean
      */
     public function verifySMSCode($code, $operationId)
     {
-        $data = [
+        $body = $this->dispatch("0lhozfib5410mp", "RG_SMSONAY", [
             "SIFRE" => $code,
             "OID" => $operationId,
-            'OPR' => 1,
-            'DATA' => $this->invoices,
-        ];
+            "OPR" => 1,
+            "DATA" => $this->invoices,
+        ]);
 
-        $parameters = [
-            "cmd" => "0lhozfib5410mp",
-            "callid" => Uuid::uuid1()->toString(),
-            "pageName" => "RG_SMSONAY",
-            "token" => $this->token,
-            "jp" => "" . json_encode($data) . "",
-        ];
-
-        $body = $this->sendRequestAndGetBody(self::DISPATCH_PATH, $parameters);
-        $this->checkError($body);
-
-        if(!isset($body["data"]["sonuc"]))
-        {
+        if (!isset($body["data"]["sonuc"])) {
             return false;
         }
-        
-        if($body["data"]["sonuc"] == 0)
-        {
+
+        if ($body["data"]["sonuc"] == 0) {
             return false;
         }
 
