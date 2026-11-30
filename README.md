@@ -1,53 +1,58 @@
 # 🧾 eFatura
 
-Bu kütüphane, PHP aracılığıyla eArşiv üzerinden fatura oluşturma, düzenleme, imzalama gibi işlemleri yapabilmenize olanak sağlar. Tamamen ücretsizdir.
+Bu kütüphane, PHP aracılığıyla GİB e-Arşiv Portal üzerinden fatura oluşturma, düzenleme, imzalama gibi işlemleri yapabilmenize olanak sağlar. Tamamen ücretsizdir.
 
-[![Latest Version on Packagist](https://img.shields.io/packagist/v/furkankadioglu/efatura.svg?style=flat-square)](https://img.shields.io/packagist/v/furkankadioglu/efatura.svg?style=flat-square)
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/furkankadioglu/efatura.svg?style=flat-square)](https://packagist.org/packages/furkankadioglu/efatura)
 ![](https://github.com/furkankadioglu/efatura/workflows/Check%20Tests/badge.svg?branch=master)
 [![Total Downloads](https://img.shields.io/packagist/dt/furkankadioglu/efatura.svg?style=flat-square)](https://packagist.org/packages/furkankadioglu/efatura)
 [![License](https://poser.pugx.org/furkankadioglu/efatura/license.svg)](https://packagist.org/packages/furkankadioglu/efatura)
 [![Open issues](https://img.shields.io/github/issues-raw/furkankadioglu/efatura.svg)](https://github.com/furkankadioglu/efatura/issues)
-[![Open PR](https://img.shields.io/github/issues-pr-raw/furkankadioglu/efatura.svg)](https://github.com/furkankadioglu/efatura/pulls)
 [![GitHub stars](https://img.shields.io/github/stars/furkankadioglu/efatura.svg)](https://github.com/furkankadioglu/efatura/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/furkankadioglu/efatura.svg)](https://github.com/furkankadioglu/efatura/network/members)
 
 ### 🚩Kurulum
 
-**Kendi verileriniz ile test etmek için:**
-
-https://earsivportal.efatura.gov.tr/intragiris.html
-
-**Test hesaplarıyla test etmek için:**
-
-https://earsivportaltest.efatura.gov.tr/login.jsp
-
-**Paket Kurulumu:**
+**Gereksinimler:** PHP 7.2.5 veya üstü (PHP 8.x dahil), `ext-json`.
 
     composer require furkankadioglu/efatura
-    
-### 📲 Destek ve Sorular 
 
-Eğer bir sorun yaşıyorsanız veya proje hakkında bir sorunuz varsa lütfen [buradan](https://github.com/furkankadioglu/efatura/issues/new "buradan") bir kayıt oluşturun, yaşadığınız sorunu hep birlikte çözelim. 
+PDF çıktısı (`getInvoicePDF()`) kullanacaksanız mPDF'i de kurun (zorunlu bağımlılık değildir):
+
+    composer require mpdf/mpdf
+
+**Kendi verileriniz ile test etmek için:** https://earsivportal.efatura.gov.tr/intragiris.html
+
+**Test hesaplarıyla test etmek için:** https://earsivportaltest.efatura.gov.tr/login.jsp
+
+Sürümler arası değişiklikler için [CHANGELOG.md](CHANGELOG.md) dosyasına bakın.
+
+### ⚠️ Bilinmesi Gerekenler
+
+- **Kütüphane yalnızca e-Arşiv Portal'ı kullanır.** Alıcı e-Fatura mükellefiyse GİB `Bu mükellef e-Fatura kullanıcısı.` hatası döner; bu alıcılara e-Arşiv değil e-Fatura kesilmelidir ve bu kütüphane e-Fatura (entegratör) gönderimi yapmaz.
+- **ETTN'yi GİB üretir.** GİB yeni taslaklarda istemcinin gönderdiği ETTN'yi kabul etmiyor. `createDraftBasicInvoice()` taslağı oluşturduktan sonra portalın verdiği ETTN'yi bulup fatura nesnesine yazar; `$invoice->getUuid()` ile alabilirsiniz.
+- **SMS ile imzalama test ortamında çalışmaz**, GİB test hesaplarında `Bu işlem için yetkiniz yok` döner. SMS yalnızca portalda kayıtlı telefon numarasına gider.
+- **İndirme bağlantısı IP'ye bağlıdır.** `getDownloadURL()` ile alınan bağlantı yalnızca oturumu açan sunucudan çalışır; müşteriye bağlantı vermek yerine dosyayı `saveInvoiceZip()` ile sunucuda indirip gönderin.
+- **SMS onayı olmadan fatura imzalanamaz.** Portalda SMS'siz (otomatik) imza senaryosu yoktur.
+- Sunucunuzdan `400 Bad Request`, `Connection timed out` gibi bağlantı hataları alıyor ama yerelde çalışıyorsanız, sunucu IP'niz GİB tarafından engellenmiş olabilir. `cURL error 60` / `cURL error 35` hataları ise sunucunuzun SSL (CA sertifikası / OpenSSL) ayarlarıyla ilgilidir.
+- Portalın resmi bir API dokümantasyonu yoktur; kütüphane portalın web arayüzünün kullandığı servisleri kullanır. GİB bu servisleri haber vermeden değiştirebilir.
+
+### 📲 Destek ve Sorular
+
+Eğer bir sorun yaşıyorsanız lütfen [buradan](https://github.com/furkankadioglu/efatura/issues/new "buradan") bir kayıt oluşturun. Kayıt açarken kullandığınız sürümü, PHP sürümünü ve GİB'in döndürdüğü hata mesajını (`ApiException::getResponseData()`) eklerseniz sorun daha hızlı çözülür. Kişisel bilgilerinizi (VKN, telefon, şifre) paylaşmayın.
 
 Proje tamamen açık kaynak olduğundan dolayı, projeninin devamlılığı/düzenlemeleri ve hata çözümleri de yine topluluk tarafından yapılmaktadır. Projeyi başlatan kişinin ücretli veya ücretsiz bir destek çözümü bulunmamaktadır, bu sebeple lütfen sosyal medyadan temasa geçmeyin. Anlayışınız ve saygınız için teşekkür ederiz.
-
 
 ### 🚩Özellikler
 
 - eArşiv oturumunu açma ve sonlandırma.
-- Fatura oluşturma.
-- İki tarih arası fatura sorgulama.
-- Menü listesini görüntüleme.
-- Fatura detaylarını görüntüleme.
-- Türkçe veya İngilizce seçenekleriyle fatura modeli oluşturma.
-- Faturayı HTML olarak çıktı alma.
-- Faturanın indirme adresini alma.
-- Faturayı iptal etme.
-- Varolan bir faturayı sorgulama.
-- Kullanıcı bilgilerini çekme. (Şirketinizin temel bilgileri)
-- Kullanıcı bilgilerini güncelleme.
-- SMS ile Fatura doğrulama ve onaylama.
-- Faturayı PDF olarak çıktı alma.
+- Taslak fatura oluşturma (ETTN'yi portaldan otomatik alır).
+- İki tarih arası fatura sorgulama, adınıza düzenlenen faturaları sorgulama.
+- Fatura detaylarını, HTML çıktısını ve indirme adresini alma.
+- Faturayı zip (XML + HTML) olarak sunucuya indirme.
+- Faturayı PDF olarak çıktı alma (mPDF ile).
+- Taslak faturayı silme, imzalanmış fatura için iptal talebi oluşturma.
+- SMS ile bir ya da birden fazla faturayı tek seferde imzalama.
+- Kullanıcı bilgilerini (şirketinizin temel bilgileri) çekme ve güncelleme.
+- Türkçe veya İngilizce anahtarlarla fatura modeli oluşturma.
 
 ### 🚩Örnekler
 
@@ -58,7 +63,7 @@ Bir client oluşturarak genel yapıyı projemize dahil ediyoruz.
 use furkankadioglu\eFatura\InvoiceManager;
 $client = new InvoiceManager();
 ```
-Giriş bilgilerinizi chain fonksiyonlarla tanımlayabiliyorsunuz, bu production için geçerlidir.
+Giriş bilgilerinizi chain fonksiyonlarla tanımlayabiliyorsunuz, bu production için geçerlidir. Kullanıcı adı ve şifre, e-Arşiv Portal'a giriş yaptığınız bilgilerdir.
 ```php
 // Production environment
 $client->setUsername("XXX")->setPassword("YYY");
@@ -76,25 +81,52 @@ Ayrıca bilgilerinizi görüntülemek isterseniz:
 $client->getCredentials();
 ```
 
-Bilgilerimizi tanımladıktan sonra giriş yapıp token almak içinse:
-(Bu işlem olmadan diğer adımlara geçilemez)
+Bilgilerimizi tanımladıktan sonra giriş yapıp token almak içinse (bu işlem olmadan diğer adımlara geçilemez):
 ```php
-$client->connect();
+$client->connect(); // InvoiceManager döndürür
+$token = $client->getToken();
+```
+
+Proxy, zaman aşımı gibi ayarlar için kendi Guzzle istemcinizi verebilirsiniz:
+```php
+$client = new InvoiceManager(new \GuzzleHttp\Client(["timeout" => 30, "proxy" => "http://..."]));
+```
+
+**Hata Yönetimi**
+
+GİB'in döndürdüğü hatalar `ApiException` olarak fırlatılır. Mesaj, portalın açıklamasını içerir; ham yanıta `getResponseData()` ile ulaşabilirsiniz.
+```php
+use furkankadioglu\eFatura\Exceptions\ApiException;
+
+try {
+    $client->connect();
+    $client->createDraftBasicInvoice($inv);
+} catch (ApiException $e) {
+    echo $e->getMessage();          // Örn: "Fatura oluşturulamadı: ..."
+    print_r($e->getResponseData()); // GİB'in ham yanıtı
+}
 ```
 
 **Faturalandırma**
 
 Faturaların listelenmesi aşağıdaki şekilde yapılıyor:
 ```php
-// Tüm faturaları listele
+// Tüm faturaları listele (eskiden yeniye). Her satırda ettn, belgeNumarasi ve
+// onayDurumu ("Onaylandı", "Onaylanmadı", "Silinmiş") bulunur.
 $client->getInvoicesFromAPI("01/01/2020", "08/02/2020");
+$faturalar = $client->getInvoices();
 ```
-Yeni bir fatura oluşturmak isterseniz, bir kaç seçeneğiniz mevcut, kullanım alışkanlığı olarak ingilizceye alışmışlar için iki farklı yöntem var, ilk aşamada Türkçe'den gidelim.
+Adınıza düzenlenen faturaları sorgulamak için:
+```php
+$client->getInvoicesMeFromAPI("01/01/2026", "31/01/2026");
+```
+
+Yeni bir fatura oluşturmak isterseniz, kullanım alışkanlığı olarak İngilizceye alışmışlar için iki farklı yöntem var, ilk aşamada Türkçe'den gidelim.
 
 Örnek olarak şu şekilde bir fatura oluşturabiliriz:
 ```php
 $fatura_detaylari  = [
-"belgeNumarasi"  =>  "", // Zorunlu değil
+"belgeNumarasi"  =>  "", // Yeni faturada boş bırakın
 "faturaTarihi"  =>  "08/02/2020",
 "saat"  =>  "09:07:48",
 "paraBirimi"  =>  "TRY",
@@ -129,10 +161,10 @@ $fatura_detaylari  = [
 "matrah"  =>  100,
 "malhizmetToplamTutari"  =>  100,
 "toplamIskonto"  =>  "0",
-"hesaplanankdv"  =>  18,
-"vergilerToplami"  =>  18,
-"vergilerDahilToplamTutar"  =>  118,
-"odenecekTutar"  =>  118,
+"hesaplanankdv"  =>  20,
+"vergilerToplami"  =>  20,
+"vergilerDahilToplamTutar"  =>  120,
+"odenecekTutar"  =>  120,
 "not"  =>  "xxx", // Zorunlu değil
 "siparisNumarasi"  =>  "", // Zorunlu değil
 "siparisTarihi"  =>  "", // Zorunlu değil
@@ -146,25 +178,30 @@ $fatura_detaylari  = [
 "okcSeriNo"  =>  "" // Zorunlu değil
 ];
 ```
-Faturayı oluşturmak yetmez tabi, ürün veya hizmet de girmek lazım, oda şu şekilde oluyor.
+Faturayı oluşturmak yetmez tabi, ürün veya hizmet de girmek lazım, o da şu şekilde oluyor.
 ```php
 $fatura_detaylari["malHizmetTable"][] = [
 "malHizmet"  =>  "Yazılım Geliştirme",
-"miktar"  =>  28,
-"birim"  =>  "DAY",
-"birimFiyat"  =>  "3",
-"fiyat"  =>  "84",
+"miktar"  =>  1,
+"birim"  =>  "C62", // UnitType::ADET
+"birimFiyat"  =>  "100",
+"fiyat"  =>  "100",
+"iskontoArttm"  =>  "İskonto", // "İskonto" veya "Arttırım"
 "iskontoOrani"  =>  0,
 "iskontoTutari"  =>  "0",
 "iskontoNedeni"  =>  "",
-"malHizmetTutari"  =>  "99",
-"kdvOrani"  =>  18,
-"vergiOrani" => 0,
-"kdvTutari"  =>  "15.12",
+"malHizmetTutari"  =>  "100",
+"kdvOrani"  =>  20,
+"kdvTutari"  =>  "20",
 "vergininKdvTutari"  =>  "0",
-"ozelMatrahTutari" => "0", //zorunlu
+"ozelMatrahTutari" => "0",
 ];
 ```
+
+👉 Faturadaki toplamlar (`matrah`, `hesaplanankdv`, `odenecekTutar` vb.) kalemlerle tutarlı olmalıdır; kütüphane hesaplama yapmaz, verdiğiniz değerleri portala iletir. Farklı KDV oranlı kalemlerde her kalemin `kdvOrani` ve `kdvTutari` alanını doğru verirseniz portal fatura altında her oranı ayrı gösterir (örn. `Hesaplanan KDV(%10)` ve `Hesaplanan KDV(%20)`).
+
+👉 `malHizmetTable` kalemleri portala olduğu gibi gönderilir. Tevkifat, ÖTV, konaklama vergisi, özel matrah gibi ek alanları portalın alan adlarıyla kaleme ekleyebilirsiniz. Ek vergiler `V<vergi kodu>Orani`, `V<vergi kodu>Tutari` (ve KDV'ye tabi olanlarda `V<vergi kodu>KdvTutari`) biçimindedir; örneğin ÖTV 1. liste için `V0071Orani` / `V0071Tutari`, KDV tevkifatı için `tevkifatKodu` ile `V9015Orani` / `V9015Tutari`, özel matrah için `ozelMatrahNedeni` / `ozelMatrahTutari`. Emin olmadığınız alanları portalda aynı faturayı oluştururken tarayıcının geliştirici araçlarından görebilirsiniz.
+
 Değişkenler Türkçe olduğundan dolayı **mapWithTurkishKeys** fonksiyonunu kullanıyoruz.
 ```php
 use furkankadioglu\eFatura\Models\Invoice;
@@ -174,20 +211,20 @@ $inv->mapWithTurkishKeys($fatura_detaylari); // Key yapısı türkçe 🇹🇷
 $inv->mapWithEnglishKeys($invoice_details); // Key yapısı ingilizce 🇺🇸
 ```
 
-Sonrasında bunu InvoiceManager'a kayıt etmemiz gerekiyor. Oda bu şekilde:
+Sonrasında bunu InvoiceManager'a kayıt etmemiz gerekiyor. O da bu şekilde:
 ```php
 $client->setInvoice($inv);
 ```
-Sonrasında da taslak oluşturuyoruz:
+Sonrasında da taslak oluşturuyoruz. GİB'in ürettiği ETTN fatura nesnesine yazılır:
 ```php
 $client->createDraftBasicInvoice();
+$ettn = $inv->getUuid(); // Örn: "8751082c-d07f-4915-a268-03d859d5d6ca"
 ```
-Adımıza Düzenlenen Faturaları Sorgulamak için
+ETTN'yi saklayıp daha sonra aynı faturayla işlem yapmak için:
 ```php
-$client->getInvoicesMeFromAPI("01/01/2021", "31/12/2022");
+$oldInvoice = (new Invoice())->setUuid($ettn);
+$client->setInvoice($oldInvoice);
 ```
-
-
 
 **Kullanıcı Bilgileri**
 
@@ -212,7 +249,6 @@ Ayrıca bu sınıfın verilerini toplu olarak almak isterseniz aşağıdaki kull
 $userInformations->export(); // Array olarak tüm değişkenleri döndürür.
 ```
 
-
 Aynı zamanda bu sınıfı kendiniz oluşturabilir ve array olarak veriyi sağlayabilirsiniz. Sonrasında da şu şekilde sunucuya göndeririz:
 
 ```php
@@ -223,35 +259,59 @@ $client->sendUserInformationsData(); // Sunucuya gönder.
 ### 🚩Fonksiyonel Özellikler
 (İndirme/Onaylama/HTML Çıktısını Alma/İptal vb.)
 
+Aşağıdaki metotların hepsi isteğe bağlı olarak bir `Invoice` alır; verilmezse `setInvoice()` ile tanımlanan fatura kullanılır. İkinci parametre (`$signed`) faturanın imzalı (`true`) ya da taslak (`false`) halini ister.
+
 **HTML çıktısını almak için:**
 ```php
 $client->getInvoiceHTML();
+$client->getInvoiceHTML($inv, false); // Taslak (imzalanmamış) fatura
 ```
 
-**PDF çıktısını almak için:**
+**Faturayı zip (XML + HTML) olarak sunucuya indirmek için:**
 ```php
-$client->getInvoicePDF();
+$zipIcerigi = $client->downloadInvoiceZip();
+$dosyaYolu = $client->saveInvoiceZip("/tmp/faturalar"); // Klasör verilirse <ettn>.zip olarak kaydeder
 ```
+
+**PDF çıktısını almak için** (`mpdf/mpdf` gerekir):
+```php
+$client->getInvoicePDF();                                         // Tarayıcıya basar
+$client->getInvoicePDF(null, true, "/tmp/fatura.pdf", "F");       // Dosyaya kaydeder
+$pdfIcerigi = $client->getInvoicePDF(null, true, "", "S");        // İçeriği döndürür
+```
+PDF, portalın HTML çıktısından mPDF ile üretildiği için görünüm portaldaki PDF'ten farklı olabilir. Resmi çıktı için zip içindeki HTML/XML dosyalarını kullanın.
 
 **İndirme linkini almak için:**
 ```php
-$client->getDownloadURL();
+$client->getDownloadURL(); // Yalnızca token'ı alan IP'den çalışır
 ```
 
-**Faturayı iptal etmek için:**
+**Taslak faturayı silmek için:**
 ```php
-$client->cancelInvoice();
+$client->cancelInvoice(null, "Hatalı işlem");
 ```
 
-**SMS doğrulaması yapmak için:**
+**İmzalanmış fatura için iptal talebi oluşturmak için:**
 ```php
-$client->sendSMSVerification($telefon); // Operasyon id döndürür.
+$client->createCancellationRequest(null, "İptal açıklaması");
 ```
 
-**SMS doğrulamasını onaylamak ve onaylanacak faturaları göndermek için:**
+**SMS ile imzalamak için:**
 ```php
-$client->verifySMSCode($kod, $operasyonId);
+// 1) Portalda kayıtlı telefona SMS gönder, operasyon id'sini sakla.
+$oid = $client->sendSMSVerification();
+
+// 2) Kullanıcıdan gelen kodla faturayı/faturaları imzala.
+$client->verifySMSCode($kod, $oid, $inv);                 // Tek fatura
+$client->verifySMSCode($kod, $oid, [$inv1, $inv2]);       // Birden fazla fatura tek SMS ile
+$client->verifySMSCode($kod, $oid, ["ettn-1", "ettn-2"]); // ETTN listesiyle
 ```
+Üçüncü parametre verilmezse en son `getInvoicesFromAPI()` / `getEttnInvoiceFromAPIArray()` ile listelenen faturalardan onaylanmamış olanlar imzalanır:
+```php
+$client->getEttnInvoiceFromAPIArray("01/01/2026", "31/01/2026", [$ettn1, $ettn2]);
+$client->verifySMSCode($kod, $oid);
+```
+`verifySMSCode()` imza başarılıysa `true` döner.
 
 **Kişi veya kurumun bilgilerini çekmek için:**
 ```php
@@ -264,11 +324,13 @@ $client->logOutFromAPI();
 ```
 
 **Varolan bir faturayı sorgulamak için:**
+
+Bu servis taslak faturaların düzenlenebilir verisini döndürür; imzalanmış faturalar için `getInvoiceHTML()` ya da `downloadInvoiceZip()` kullanın.
 ```php
 $oldInvoice = new Invoice();
 $oldInvoice->setUuid("e8277cfa-4ac9-11ea-a5b5-acde48001122");
 $client->setInvoice($oldInvoice)->getInvoiceFromAPI();
-// {"faturaUuid":"8a4423bc-4aca-11ea-8c30-acde48001122","faturaTarihi":"09\/02\/2020"...
+// {"faturaUuid":"e8277cfa-4ac9-11ea-a5b5-acde48001122","faturaTarihi":"09\/02\/2020"...
 ```
 
 ### 🚩Alternatif Kullanımlar
@@ -277,14 +339,12 @@ $client->setInvoice($oldInvoice)->getInvoiceFromAPI();
 
 Uzun gelmiş olabilir. 😂 Gayet doğal, chain methodlar ile hayatımızı kolaylaştırıyoruz. Tek satırda işimizi halledelim:
 ```php
-$client->setDebugMode(true) // Test urlsine geçtik 
+$client->setDebugMode(true) // Test urlsine geçtik
 ->setTestCredentials() // Test bilgilerini aldık
 ->connect() // Bilgilerle birlikte sunucuya bağlanıp token aldık.
 ->setInvoice($inv) // Faturamızı sınıfa tanımladık (Invoice sınıfı kullanılmalı)
-->createDraftBasicInvoice() // Taslak faturamızı oluşturduk
-->getDownloadURL(); // İndirme adresini aldık
-
-// https://earsivportaltest.efatura.gov.tr/earsiv-services/download?token=b8b6c261c511a9b2757279c0111b538a2f02d98ae2df6205448d002687cab8cf74ce04d187bf0c6ce839dee40a6a8aad003aa6d5946ba02a0942ceb10bde327f&ettn=85933f42-4ab1-11ea-922e-acde48001122&belgeTip=FATURA&onayDurumu=Onaylandı&cmd=downloadResource
+->createDraftBasicInvoice() // Taslak faturamızı oluşturduk, ETTN $inv'e yazıldı
+->getInvoiceHTML(null, false); // Taslağın HTML çıktısını aldık
 ```
 
 **Sabit Değişkenler:**
@@ -299,7 +359,7 @@ use furkankadioglu\eFatura\Models\UnitType;
 
 $gunBirim = UnitType::GUN; // DAY
 $turkLirasi = CurrencyType::TURK_LIRASI; // TRY
-$satisFaturasi = InvoiceType::SATIS; // SATIŞ
+$satisFaturasi = InvoiceType::SATIS; // SATIS
 $gurcistanUlkesi = Country::GURCISTAN; // Gürcistan
 ```
 
@@ -368,9 +428,9 @@ $inv->mapWithEnglishKeys($invoice_details); // Key yapısı ingilizce
 Bu şekilde de map edebileceğiniz gibi ayrıyetten getter/setter methodları da mevcut, istediğiniz her veriyi düzenleyebilirsiniz:
 
 ```php
-$inv->setUuid("Buraya kendi fatura idniz") 
+$inv->setUuid("e8277cfa-4ac9-11ea-a5b5-acde48001122") // Var olan bir faturanın ETTN'si
 ->setCountry("Türkiye")
-->getCurrencyRate(); // TRY
+->getCurrency();
 ```
 
 **Toplu veri alımı ve çıkartımı:**
@@ -386,12 +446,13 @@ Fatura verisinin değişken değerlerini toplu olarak ekleyebilir veya çıkarta
 **Testleri Çalıştırma:**
 
 ```
-composer test
+composer test               # Ağ gerektirmeyen birim testleri
+composer test-integration   # GİB test portalına gerçek istek atan testler
 ```
 
 **Daha Fazla Örnek:**
 
-Daha fazla örneği [buradan](https://github.com/furkankadioglu/efatura/blob/master/example/index.php "buradan")` bulabilirsiniz.
+Daha fazla örneği [buradan](https://github.com/furkankadioglu/efatura/blob/master/example/index.php "buradan") bulabilirsiniz.
 
 **Uyarı**
 
@@ -399,4 +460,4 @@ Daha fazla örneği [buradan](https://github.com/furkankadioglu/efatura/blob/mas
 
 **Ayrıca**
 
-Bu proje Fatih Kadir Akın'ın  [fatura.js](https://github.com/f/fatura "fatura")` projesinden yola çıkılarak PHP diline uyarlanarak yapılmıştır. Arda Kılıçdağı'na da ayrıca teşekkürler.
+Bu proje Fatih Kadir Akın'ın [fatura.js](https://github.com/f/fatura "fatura") projesinden yola çıkılarak PHP diline uyarlanarak yapılmıştır. Arda Kılıçdağı'na da ayrıca teşekkürler.
