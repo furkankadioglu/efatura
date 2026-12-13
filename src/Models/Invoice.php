@@ -1414,17 +1414,22 @@ class Invoice
     }
 
     /**
-     * Currency transformer
+     * Tutarı yazıya çevirir. Float ve ondalık noktalı değerler lira (1200.5, "1200.50"),
+     * tam sayılar ve noktasız metinler kuruş (120050, "120050") sayılır.
      *
-     * @param string $value
+     * @param string|float|int $value
      * @return string
      */
     public function currencyTransformerToWords($value)
     {
-        $value = (string) str_replace(".", "", $value);
+        if (is_float($value) || (is_numeric($value) && strpos((string) $value, ".") !== false)) {
+            $value = round($value * 100);
+        } else {
+            $value = str_replace(".", "", (string) $value);
+        }
         $number_to_words = new NumberToWords();
         $currency_transformer = $number_to_words->getCurrencyTransformer("tr");
-        $words = mb_strtoupper($currency_transformer->toWords($value, "TRY"), 'utf-8');
+        $words = mb_strtoupper(strtr($currency_transformer->toWords($value, "TRY"), ["i" => "İ", "ı" => "I"]), 'utf-8');
         return $words;
     }
 }

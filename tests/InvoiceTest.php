@@ -184,4 +184,19 @@ class InvoiceTest extends TestCase
         $this->assertSame("5000/30000", $export["hangiTip"]);
         $this->assertSame([["malHizmet" => "Test", "kdvOrani" => 20]], $export["malHizmetTable"]);
     }
+
+    /**
+     * @test
+     */
+    public function currencyTransformerToWordsReadsDecimalsAsLira()
+    {
+        $inv = new Invoice();
+        $expected = "BİN İKİ YÜZ TÜRK LİRASI ELLİ KURUŞ";
+        $this->assertSame($expected, $inv->currencyTransformerToWords(1200.5));
+        $this->assertSame($expected, $inv->currencyTransformerToWords("1200.5"));
+        $this->assertSame($expected, $inv->currencyTransformerToWords("1200.50"));
+        $this->assertSame($expected, $inv->currencyTransformerToWords("120050"));
+        $this->assertSame($expected, $inv->currencyTransformerToWords("1.200.50"));
+        $this->assertSame("YÜZ TÜRK LİRASI", $inv->currencyTransformerToWords(100.0));
+    }
 }
